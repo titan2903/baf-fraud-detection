@@ -2,6 +2,9 @@
 
 Model ini memberi skor peluang penipuan untuk setiap pengajuan buka rekening. Datanya Bank Account Fraud (BAF) varian Base, bulan 0-3: 547.975 pengajuan, sekitar 1% di antaranya penipuan.
 
+- **API (production):** https://fraudguard.yudista.tech/docs
+- **Arsitektur & sequence diagram:** [ARCHITECTURE.md](ARCHITECTURE.md)
+
 ## Hasil di data validasi (bulan 3, 150.936 pengajuan)
 
 | Model | TPR@FPR5% | ROC-AUC |
@@ -36,15 +39,72 @@ jupyter nbconvert --to notebook --execute notebook.ipynb
 
 ## API
 
-`GET /health` (juga `/`) mengembalikan status layanan tanpa key. `POST /predict` menerima satu pengajuan (29 fitur, semua wajib, kirim -1 untuk data yang tidak ada) dan butuh header `x-api-key`. Contoh body ada di Swagger `http://localhost:8000/docs` (tombol Authorize lalu Try it out). Skema OpenAPI ada di `openapi.json` dan bisa di-import ke Postman.
+| Method | Path | Auth | Keterangan |
+|---|---|---|---|
+| `GET`/`HEAD` | `/health`, `/` | - | Status layanan + versi model |
+| `POST` | `/predict` | header `x-api-key` | Skor satu pengajuan |
+
+`POST /predict` menerima satu pengajuan berisi 29 fitur, semuanya wajib. Kirim `-1` untuk data yang tidak ada. Kolom kategori hanya menerima nilai yang dikenal model, dan flag biner hanya 0/1. Contoh body lengkap ada di [`pengajuan.json`](pengajuan.json) dan di Swagger (`/docs`, klik Authorize lalu Try it out). Skema OpenAPI ada di [`openapi.json`](openapi.json) dan bisa di-import ke Postman (server production dan lokal sudah terisi).
+
+Respons `200`:
+
+```json
+{
+  "model_name": "fraud-lgbm",
+  "model_version": "987ca8b198b2",
+  "fraud_score": 0.00047,
+  "is_fraud": false,
+  "threshold": 0.05603
+}
+```
+
+`is_fraud` bernilai `true` jika `fraud_score >= threshold`. `model_version` adalah 12 karakter pertama sha256 file model.
+
+| Status | Arti |
+|---|---|
+| `401` | `x-api-key` tidak ada atau salah |
+| `422` | Body tidak valid (field hilang, tipe salah, kategori tidak dikenal, NaN) |
+| `500` | `API_KEY` belum diset di server |
+
+Menjalankan lokal:
 
 ```bash
-uvicorn app.main:app --port 8000 --env-file .env   # .env berisi API_KEY=<kunci>
+echo "API_KEY=$(python -c 'import secrets;print(secrets.token_urlsafe(32))')" > .env
+uvicorn app.main:app --port 8000 --env-file .env
 curl -X POST localhost:8000/predict -H "x-api-key: <kunci>" -H "Content-Type: application/json" -d @pengajuan.json
-# {"model_name":"fraud-lgbm","model_version":"987ca8b198b2","fraud_score":0.00047,"is_fraud":false,"threshold":0.05603}
-python -m pytest   # test; perbarui skema: python -m scripts.export_openapi
+python -m pytest                    # test
+python -m scripts.export_openapi    # perbarui openapi.json setelah mengubah API
 ```
 
 ## Deploy (Docker + GitHub Actions)
 
-Setiap push ke `main`, `.github/workflows/deploy.yml` menjalankan test, build image ke `ghcr.io/<owner>/<repo>`, lalu SSH ke VPS dan menjalankan container `fraud-api` di `127.0.0.1:8029` (hanya untuk reverse proxy di VPS; ubah port lewat repo variable `APP_PORT`). VPS cukup terpasang Docker. Secrets repo yang dibutuhkan: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key), dan opsional `VPS_PORT`. Kunci API dibaca dari `/home/ubuntu/baf-fraud-detection/.env` di VPS (isi: `API_KEY=...`). Jalankan lokal: `docker build -t fraud-api . && docker run -p 8000:8000 --env-file .env fraud-api`.
+Setiap push ke `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) menjalankan tiga job: test, build image ke `ghcr.io/<owner>/<repo>` (tag sha dan `latest`), lalu SSH ke VPS untuk menjalankan container `fraud-api` di `127.0.0.1:8029`. Port itu hanya untuk reverse proxy di VPS yang sama, dan bisa diubah lewat repo variable `APP_PORT`.
+
+| Kebutuhan | Nilai |
+|---|---|
+| VPS | Docker terpasang, reverse proxy (TLS) ke `127.0.0.1:8029` |
+| Secrets repo | `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key), opsional `VPS_PORT` |
+| File di VPS | `/home/ubuntu/baf-fraud-detection/.env` berisi `API_KEY=...` |
+
+Jalankan container lokal:
+
+```bash
+docker build -t fraud-api . && docker run -p 8000:8000 --env-file .env fraud-api
+```
+
+Rollback: jalankan ulang workflow (Actions → Deploy → Re-run) dari commit sebelumnya, atau di VPS `docker run` image `ghcr.io/<owner>/<repo>:<sha-lama>` dengan perintah yang sama seperti di workflow.
+
+## Struktur repo
+
+```
+app/            FastAPI: main.py (routes, auth), schemas.py (validasi), model.py (inferensi)
+models/         lgbm_fraud.joblib (bundle model + fitur + threshold), lgbm_fraud.txt
+scripts/        export_openapi.py
+tests/          pytest untuk model dan API
+notebook.ipynb  EDA, training, evaluasi
+openapi.json    spesifikasi untuk Postman
+```
+
+## Lisensi
+
+[MIT](LICENSE). Dataset BAF punya lisensinya sendiri dari Feedzai dan tidak disertakan di repo.
