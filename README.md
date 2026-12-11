@@ -3,6 +3,7 @@
 Model ini memberi skor peluang penipuan untuk setiap pengajuan buka rekening. Datanya Bank Account Fraud (BAF) varian Base, bulan 0-3: 547.975 pengajuan, sekitar 1% di antaranya penipuan.
 
 - **API (production):** https://fraudguard.yudista.tech/docs
+- **MLflow (production):** https://fraudguard-mlflow.yudista.tech/
 - **Arsitektur & sequence diagram:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Hasil di data validasi (bulan 3, 150.936 pengajuan)
@@ -108,7 +109,7 @@ Membuka MLflow lewat subdomain:
 Mengisi ulang data MLflow di server (sekali, dari laptop):
 
 ```bash
-export MLFLOW_TRACKING_URI=https://mlflow.domain.com
+export MLFLOW_TRACKING_URI=https://fraudguard-mlflow.yudista.tech
 export MLFLOW_TRACKING_USERNAME=... MLFLOW_TRACKING_PASSWORD=...   # login basic auth reverse proxy
 jupyter nbconvert --to notebook --execute notebook.ipynb   # run training + model fraud-lgbm (kernel harus .venv)
 python scripts/register_prompt.py                          # prompt fraud-score-explainer
