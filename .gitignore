@@ -9,3 +9,6 @@ brief.md
 *.log
 docs/
 .env
+mlruns/
+mlartifacts/
+mlflow.db

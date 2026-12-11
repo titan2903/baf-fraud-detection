@@ -37,6 +37,14 @@ pip install -r requirements.txt
 jupyter nbconvert --to notebook --execute notebook.ipynb
 ```
 
+### Experiment tracking (MLflow)
+
+Bagian 13 notebook mencatat parameter, metrik (TPR@FPR5%, AUC, CI bootstrap, ambang, FPR per umur), tabel tuning, kurva ROC, dan bundle model ke MLflow, lalu mendaftarkan model LightGBM sebagai `fraud-lgbm` di Model Registry. Defaultnya tersimpan lokal di `mlflow.db` (tidak di-commit); set `MLFLOW_TRACKING_URI` untuk memakai server lain.
+
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db   # buka http://127.0.0.1:5000
+```
+
 ## API
 
 | Method | Path | Auth | Keterangan |
