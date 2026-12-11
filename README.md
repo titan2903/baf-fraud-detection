@@ -45,6 +45,8 @@ Bagian 13 notebook mencatat parameter, metrik (TPR@FPR5%, AUC, CI bootstrap, amb
 mlflow ui --backend-store-uri sqlite:///mlflow.db   # buka http://127.0.0.1:5000
 ```
 
+Tracing API: kalau `MLFLOW_TRACKING_URI` diset (mis. `http://127.0.0.1:5000`), setiap `/predict` tercatat sebagai trace `fraud_predict` (input pengajuan + skor) di experiment `MLFLOW_EXPERIMENT_NAME` (default `my-experiment`). Tanpa env itu, tracing mati. Kalau server MLflow belum hidup saat API start, API tetap jalan dan tracing aktif begitu server bisa dijangkau.
+
 ## API
 
 | Method | Path | Auth | Keterangan |
@@ -93,6 +95,26 @@ Setiap push ke `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy
 | VPS | Docker terpasang, reverse proxy (TLS) ke `127.0.0.1:8029` |
 | Secrets repo | `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key), opsional `VPS_PORT` |
 | File di VPS | `/home/ubuntu/baf-fraud-detection/.env` berisi `API_KEY=...` |
+| Variables repo (opsional) | `APP_PORT` (default 8029), `MLFLOW_PORT` (default 5000), `MLFLOW_HOST` = subdomain MLflow, mis. `mlflow.domain.com` |
+
+Workflow yang sama juga menjalankan server MLflow (container `mlflow`, image `ghcr.io/mlflow/mlflow:v3.18.1`) di `127.0.0.1:5000`. Datanya (sqlite + artifact) ada di docker volume `mlflow-data`, jadi tidak hilang saat redeploy. API dan MLflow ada di network `fraud-net`, dan API otomatis mengirim trace ke `http://mlflow:5000`.
+
+Membuka MLflow lewat subdomain:
+1. Arahkan DNS subdomain ke VPS, lalu reverse proxy (TLS) subdomain itu ke `127.0.0.1:5000`.
+2. Kalau pakai nginx, set `client_max_body_size 50m;` untuk subdomain ini (upload model ~1,3 MB ditolak oleh default 1 MB).
+3. **Wajib pasang login** (mis. basic auth di reverse proxy). MLflow tidak punya password bawaan, dan trace berisi data pengajuan.
+4. Isi repo variable `MLFLOW_HOST` dengan subdomainnya, lalu deploy ulang. Tanpa ini MLflow menolak request dari subdomain (403).
+
+Mengisi ulang data MLflow di server (sekali, dari laptop):
+
+```bash
+export MLFLOW_TRACKING_URI=https://mlflow.domain.com
+export MLFLOW_TRACKING_USERNAME=... MLFLOW_TRACKING_PASSWORD=...   # login basic auth reverse proxy
+jupyter nbconvert --to notebook --execute notebook.ipynb   # run training + model fraud-lgbm (kernel harus .venv)
+python scripts/register_prompt.py                          # prompt fraud-score-explainer
+```
+
+Catatan: menjalankan notebook juga menulis ulang `models/lgbm_fraud.joblib`. Kalau file itu berubah dan tidak ingin di-commit, kembalikan dengan `git checkout models/`.
 
 Jalankan container lokal:
 
@@ -107,7 +129,7 @@ Rollback: jalankan ulang workflow (Actions → Deploy → Re-run) dari commit se
 ```
 app/            FastAPI: main.py (routes, auth), schemas.py (validasi), model.py (inferensi)
 models/         lgbm_fraud.joblib (bundle model + fitur + threshold), lgbm_fraud.txt
-scripts/        export_openapi.py
+scripts/        export_openapi.py, register_prompt.py (prompt MLflow)
 tests/          pytest untuk model dan API
 notebook.ipynb  EDA, training, evaluasi
 openapi.json    spesifikasi untuk Postman

@@ -53,6 +53,9 @@ jobs:
         env:
           IMAGE: ${{ needs.build.outputs.image }}:${{ github.sha }}
           APP_PORT: ${{ vars.APP_PORT || '8029' }}
+          MLFLOW_PORT: ${{ vars.MLFLOW_PORT || '5000' }}
+          # subdomain MLflow (mis. mlflow.domain.com); kosong = UI hanya bisa diakses dari VPS sendiri
+          MLFLOW_HOST: ${{ vars.MLFLOW_HOST }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -60,16 +63,34 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          envs: IMAGE,APP_PORT,GHCR_USER,GHCR_TOKEN
+          envs: IMAGE,APP_PORT,MLFLOW_PORT,MLFLOW_HOST,GHCR_USER,GHCR_TOKEN
           script: |
             set -e
             ENV_FILE=/home/ubuntu/baf-fraud-detection/.env
             [ -f "$ENV_FILE" ] || { echo "$ENV_FILE tidak ada (isi: API_KEY=...)"; exit 1; }
             echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
             docker pull "$IMAGE"
+            docker network create fraud-net 2>/dev/null || true
+
+            # MLflow server: data (sqlite + artifact) di volume mlflow-data, jadi aman saat container diganti
+            MLFLOW_IMAGE=ghcr.io/mlflow/mlflow:v3.18.1
+            docker pull "$MLFLOW_IMAGE"
+            docker rm -f mlflow 2>/dev/null || true
+            docker run -d --name mlflow --restart unless-stopped --network fraud-net \
+              -p "127.0.0.1:$MLFLOW_PORT:5000" -v mlflow-data:/mlflow "$MLFLOW_IMAGE" \
+              mlflow server --host 0.0.0.0 --port 5000 \
+                --backend-store-uri sqlite:////mlflow/mlflow.db --artifacts-destination /mlflow/artifacts \
+                --allowed-hosts "mlflow:5000,localhost:*,127.0.0.1:*${MLFLOW_HOST:+,$MLFLOW_HOST}"
+            for i in $(seq 30); do
+              curl -fs -o /dev/null "http://localhost:$MLFLOW_PORT/health" && break
+              [ "$i" = 30 ] && { docker logs --tail 50 mlflow; exit 1; }
+              sleep 2
+            done
+
             docker rm -f fraud-api 2>/dev/null || true
-            docker run -d --name fraud-api --restart unless-stopped \
-              -p "127.0.0.1:$APP_PORT:8000" --env-file "$ENV_FILE" "$IMAGE"
+            docker run -d --name fraud-api --restart unless-stopped --network fraud-net \
+              -p "127.0.0.1:$APP_PORT:8000" --env-file "$ENV_FILE" \
+              -e MLFLOW_TRACKING_URI=http://mlflow:5000 "$IMAGE"
             docker logout ghcr.io
             for i in $(seq 30); do
               curl -fs -o /dev/null "http://localhost:$APP_PORT/health" && echo "deploy OK: $IMAGE" && exit 0

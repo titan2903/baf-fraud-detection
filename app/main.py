@@ -1,14 +1,32 @@
+import logging
 import os
 import secrets
+import threading
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Security
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
+import mlflow
 
 from app import model
 from app.schemas import Application, Health, Prediction
+
+
+def _enable_tracing():
+    # dijalankan di thread: kalau server MLflow belum hidup (mis. VPS baru reboot), API tetap langsung melayani
+    try:
+        mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT_NAME", "my-experiment"))
+        mlflow.tracing.enable()
+    except Exception as e:
+        logging.getLogger(__name__).warning("tracing MLflow nonaktif: %s", e)
+
+
+# tracing mati sampai experiment berhasil diset; tanpa MLFLOW_TRACKING_URI tetap mati
+mlflow.tracing.disable()
+if os.environ.get("MLFLOW_TRACKING_URI"):
+    threading.Thread(target=_enable_tracing, daemon=True).start()
 
 app = FastAPI(
     title="BAF Fraud Detection API",
