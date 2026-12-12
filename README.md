@@ -96,6 +96,7 @@ Setiap push ke `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy
 | VPS | Docker terpasang, reverse proxy (TLS) ke `127.0.0.1:8029` |
 | Secrets repo | `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key), opsional `VPS_PORT` |
 | File di VPS | `/home/ubuntu/baf-fraud-detection/.env` berisi `API_KEY=...` |
+| Secret repo `MLFLOW_BASIC_AUTH` | Login MLflow di Traefik, isi output `htpasswd -nB <user>` (format `user:hash`). Wajib: deploy berhenti kalau kosong |
 | Variables repo (opsional) | `APP_PORT` (default 8029), `MLFLOW_PORT` (default 5000), `MLFLOW_HOST` = subdomain MLflow, mis. `mlflow.domain.com` |
 
 Workflow yang sama juga menjalankan server MLflow (container `mlflow`, image `ghcr.io/mlflow/mlflow:v3.18.1`) di `127.0.0.1:5000`. Datanya (sqlite + artifact) ada di docker volume `mlflow-data`, jadi tidak hilang saat redeploy. API dan MLflow ada di network `fraud-net`, dan API otomatis mengirim trace ke `http://mlflow:5000`.
@@ -103,7 +104,7 @@ Workflow yang sama juga menjalankan server MLflow (container `mlflow`, image `gh
 Membuka MLflow lewat subdomain:
 1. Arahkan DNS subdomain ke VPS, lalu reverse proxy (TLS) subdomain itu ke `127.0.0.1:5000`.
 2. Kalau pakai nginx, set `client_max_body_size 50m;` untuk subdomain ini (upload model ~1,3 MB ditolak oleh default 1 MB).
-3. **Wajib pasang login** (mis. basic auth di reverse proxy). MLflow tidak punya password bawaan, dan trace berisi data pengajuan.
+3. Login sudah dipasang workflow lewat secret `MLFLOW_BASIC_AUTH` (basic auth Traefik). MLflow tidak punya password bawaan, dan trace berisi data pengajuan.
 4. Isi repo variable `MLFLOW_HOST` dengan subdomainnya, lalu deploy ulang. Tanpa ini MLflow menolak request dari subdomain (403).
 
 Mengisi ulang data MLflow di server (sekali, dari laptop):

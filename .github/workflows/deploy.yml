@@ -56,6 +56,8 @@ jobs:
           MLFLOW_PORT: ${{ vars.MLFLOW_PORT || '5000' }}
           # subdomain MLflow (mis. mlflow.domain.com); kosong = UI hanya bisa diakses dari VPS sendiri
           MLFLOW_HOST: ${{ vars.MLFLOW_HOST }}
+          # login UI/API MLflow lewat Traefik, format `user:hash` dari `htpasswd -nB user`
+          MLFLOW_BASIC_AUTH: ${{ secrets.MLFLOW_BASIC_AUTH }}
           GHCR_USER: ${{ github.actor }}
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
@@ -63,7 +65,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: ${{ secrets.VPS_PORT || 22 }}
-          envs: IMAGE,APP_PORT,MLFLOW_PORT,MLFLOW_HOST,GHCR_USER,GHCR_TOKEN
+          envs: IMAGE,APP_PORT,MLFLOW_PORT,MLFLOW_HOST,MLFLOW_BASIC_AUTH,GHCR_USER,GHCR_TOKEN
           script: |
             set -e
             ENV_FILE=/home/ubuntu/baf-fraud-detection/.env
@@ -74,10 +76,24 @@ jobs:
 
             # MLflow server: data (sqlite + artifact) di volume mlflow-data, jadi aman saat container diganti
             MLFLOW_IMAGE=ghcr.io/mlflow/mlflow:v3.18.1
+            # tanpa login MLflow terbuka ke publik (trace berisi data pengajuan), jadi deploy berhenti
+            [ -n "$MLFLOW_BASIC_AUTH" ] || { echo "secret MLFLOW_BASIC_AUTH kosong"; exit 1; }
             docker pull "$MLFLOW_IMAGE"
             docker rm -f mlflow 2>/dev/null || true
             docker run -d --name mlflow --restart unless-stopped --network fraud-net \
-              -p "127.0.0.1:$MLFLOW_PORT:5000" -v mlflow-data:/mlflow "$MLFLOW_IMAGE" \
+              -p "127.0.0.1:$MLFLOW_PORT:5000" -v mlflow-data:/mlflow \
+              --label traefik.enable=true \
+              --label traefik.docker.network=coolify \
+              --label 'traefik.http.routers.mlflow-http.rule=Host(`fraudguard-mlflow.yudista.tech`)' \
+              --label traefik.http.routers.mlflow-http.entrypoints=http \
+              --label traefik.http.routers.mlflow-http.middlewares=redirect-to-https@file \
+              --label 'traefik.http.routers.mlflow.rule=Host(`fraudguard-mlflow.yudista.tech`)' \
+              --label traefik.http.routers.mlflow.entrypoints=https \
+              --label traefik.http.routers.mlflow.tls.certresolver=letsencrypt \
+              --label "traefik.http.middlewares.mlflow-auth.basicauth.users=$MLFLOW_BASIC_AUTH" \
+              --label traefik.http.routers.mlflow.middlewares=mlflow-auth \
+              --label traefik.http.services.mlflow.loadbalancer.server.port=5000 \
+              "$MLFLOW_IMAGE" \
               mlflow server --host 0.0.0.0 --port 5000 \
                 --backend-store-uri sqlite:////mlflow/mlflow.db --artifacts-destination /mlflow/artifacts \
                 --allowed-hosts "mlflow:5000,localhost:*,127.0.0.1:*${MLFLOW_HOST:+,$MLFLOW_HOST}"
