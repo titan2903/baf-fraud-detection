@@ -92,7 +92,17 @@ jobs:
             docker rm -f fraud-api 2>/dev/null || true
             docker run -d --name fraud-api --restart unless-stopped --network fraud-net \
               -p "127.0.0.1:$APP_PORT:8000" --env-file "$ENV_FILE" \
-              -e MLFLOW_TRACKING_URI=http://mlflow:5000 "$IMAGE"
+              -e MLFLOW_TRACKING_URI=http://mlflow:5000 \
+              --label traefik.enable=true \
+              --label traefik.docker.network=coolify \
+              --label 'traefik.http.routers.fraudguard-http.rule=Host(`fraudguard.yudista.tech`)' \
+              --label traefik.http.routers.fraudguard-http.entrypoints=http \
+              --label traefik.http.routers.fraudguard-http.middlewares=redirect-to-https@file \
+              --label 'traefik.http.routers.fraudguard.rule=Host(`fraudguard.yudista.tech`)' \
+              --label traefik.http.routers.fraudguard.entrypoints=https \
+              --label traefik.http.routers.fraudguard.tls.certresolver=letsencrypt \
+              --label traefik.http.services.fraudguard.loadbalancer.server.port=8000 \
+              "$IMAGE"
             # Sambungkan ke network Coolify agar Traefik (coolify-proxy) bisa merutekan domain
             docker network connect coolify fraud-api 2>/dev/null || true
             docker logout ghcr.io
