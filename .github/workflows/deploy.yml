@@ -30,6 +30,18 @@ jobs:
       - id: name
         # nama image GHCR wajib huruf kecil
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # image API memakai model alias `champion` di registry fraud-lgbm, bukan file di repo
+      - name: Ambil model dari MLflow registry
+        env:
+          MLFLOW_TRACKING_URI: https://${{ vars.MLFLOW_HOST }}
+          MLFLOW_TRACKING_USERNAME: ${{ secrets.MLFLOW_TRACKING_USERNAME }}
+          MLFLOW_TRACKING_PASSWORD: ${{ secrets.MLFLOW_TRACKING_PASSWORD }}
+        run: |
+          pip install mlflow-skinny==3.18.1
+          python scripts/fetch_model.py
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io

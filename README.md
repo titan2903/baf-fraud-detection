@@ -97,7 +97,9 @@ Setiap push ke `main`, [`.github/workflows/deploy.yml`](.github/workflows/deploy
 | Secrets repo | `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key), opsional `VPS_PORT` |
 | File di VPS | `/home/ubuntu/baf-fraud-detection/.env` berisi `API_KEY=...` |
 | Secret repo `MLFLOW_BASIC_AUTH` | Login MLflow di Traefik, isi output `htpasswd -nB <user>` (format `user:hash`). Wajib: deploy berhenti kalau kosong |
-| Variables repo (opsional) | `APP_PORT` (default 8029), `MLFLOW_PORT` (default 5000), `MLFLOW_HOST` = subdomain MLflow, mis. `mlflow.domain.com` |
+| Secrets repo `MLFLOW_TRACKING_USERNAME`, `MLFLOW_TRACKING_PASSWORD` | Login MLflow (password asli, bukan hash) untuk mengambil model saat build |
+| Variable repo `MLFLOW_HOST` | Subdomain MLflow, mis. `fraudguard-mlflow.yudista.tech`. Wajib |
+| Variables repo (opsional) | `APP_PORT` (default 8029), `MLFLOW_PORT` (default 5000) |
 
 Workflow yang sama juga menjalankan server MLflow (container `mlflow`, image `ghcr.io/mlflow/mlflow:v3.18.1`) di `127.0.0.1:5000`. Datanya (sqlite + artifact) ada di docker volume `mlflow-data`, jadi tidak hilang saat redeploy. API dan MLflow ada di network `fraud-net`, dan API otomatis mengirim trace ke `http://mlflow:5000`.
 
@@ -124,6 +126,10 @@ Jalankan container lokal:
 docker build -t fraud-api . && docker run -p 8000:8000 --env-file .env fraud-api
 ```
 
+**Model API diambil dari registry.** Sebelum build image, job `build` menjalankan `scripts/fetch_model.py`: bundle model versi beralias `champion` di registry `fraud-lgbm` diunduh ke `models/lgbm_fraud.joblib`, lalu hash-nya dicek terhadap tag `model_sha`. Tag itu sama dengan `model_version` di respons `/predict`, jadi setiap respons bisa dicocokkan ke versi registry. Notebook bagian 13 otomatis memindahkan alias `champion` ke versi yang baru dicatat. Kalau MLflow tidak bisa dijangkau, build gagal (tidak diam-diam memakai model di repo).
+
+Ganti model tanpa ubah kode: di UI MLflow (Models → `fraud-lgbm`) pindahkan alias `champion` ke versi lain, lalu jalankan ulang workflow Deploy.
+
 Rollback: jalankan ulang workflow (Actions → Deploy → Re-run) dari commit sebelumnya, atau di VPS `docker run` image `ghcr.io/<owner>/<repo>:<sha-lama>` dengan perintah yang sama seperti di workflow.
 
 ## Struktur repo
@@ -131,7 +137,7 @@ Rollback: jalankan ulang workflow (Actions → Deploy → Re-run) dari commit se
 ```
 app/            FastAPI: main.py (routes, auth), schemas.py (validasi), model.py (inferensi)
 models/         lgbm_fraud.joblib (bundle model + fitur + threshold), lgbm_fraud.txt
-scripts/        export_openapi.py, register_prompt.py (prompt MLflow)
+scripts/        export_openapi.py, register_prompt.py (prompt MLflow), fetch_model.py (model champion dari registry)
 tests/          pytest untuk model dan API
 notebook.ipynb  EDA, training, evaluasi
 openapi.json    spesifikasi untuk Postman
