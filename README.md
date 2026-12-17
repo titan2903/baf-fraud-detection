@@ -46,7 +46,7 @@ Bagian 13 notebook mencatat parameter, metrik (TPR@FPR5%, AUC, CI bootstrap, amb
 mlflow ui --backend-store-uri sqlite:///mlflow.db   # buka http://127.0.0.1:5000
 ```
 
-Tracing API: kalau `MLFLOW_TRACKING_URI` diset (mis. `http://127.0.0.1:5000`), setiap `/predict` tercatat sebagai trace `fraud_predict` (input pengajuan + skor) di experiment `MLFLOW_EXPERIMENT_NAME` (default `my-experiment`). Tanpa env itu, tracing mati. Kalau server MLflow belum hidup saat API start, API tetap jalan dan tracing aktif begitu server bisa dijangkau.
+Tracing API: kalau `MLFLOW_TRACKING_URI` diset (mis. `http://127.0.0.1:5000`), setiap `/predict` tercatat sebagai trace `fraud_predict` (input pengajuan + skor) di experiment `MLFLOW_EXPERIMENT_NAME` (default `baf-fraud-detection`, sama dengan run training dari notebook). Tanpa env itu, tracing mati. Kalau server MLflow belum hidup saat API start, API tetap jalan dan tracing aktif begitu server bisa dijangkau.
 
 ## API
 

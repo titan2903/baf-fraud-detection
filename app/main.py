@@ -17,7 +17,7 @@ from app.schemas import Application, Health, Prediction
 def _enable_tracing():
     # dijalankan di thread: kalau server MLflow belum hidup (mis. VPS baru reboot), API tetap langsung melayani
     try:
-        mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT_NAME", "my-experiment"))
+        mlflow.set_experiment(os.environ.get("MLFLOW_EXPERIMENT_NAME", "baf-fraud-detection"))
         mlflow.tracing.enable()
     except Exception as e:
         logging.getLogger(__name__).warning("tracing MLflow nonaktif: %s", e)
