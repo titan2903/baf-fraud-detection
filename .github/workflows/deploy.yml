@@ -108,7 +108,8 @@ jobs:
               "$MLFLOW_IMAGE" \
               mlflow server --host 0.0.0.0 --port 5000 \
                 --backend-store-uri sqlite:////mlflow/mlflow.db --artifacts-destination /mlflow/artifacts \
-                --allowed-hosts "mlflow:5000,localhost:*,127.0.0.1:*${MLFLOW_HOST:+,$MLFLOW_HOST}"
+                --allowed-hosts "mlflow:5000,localhost:*,127.0.0.1:*${MLFLOW_HOST:+,$MLFLOW_HOST}" \
+                --cors-allowed-origins "https://$MLFLOW_HOST"
             # Sambungkan ke network Coolify agar Traefik (coolify-proxy) bisa merutekan domain
             docker network connect coolify mlflow 2>/dev/null || true
             for i in $(seq 30); do
